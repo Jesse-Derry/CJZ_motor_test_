@@ -7,11 +7,11 @@
  *
  */
 
- /*
- * Change Logs:
- * Date            Author          Notes
- * 2023-08-23      ChuShicheng     first version
- */
+/*
+* Change Logs:
+* Date            Author          Notes
+* 2023-08-23      ChuShicheng     first version
+*/
 #ifndef _DJI_MOTOR_H
 #define _DJI_MOTOR_H
 
@@ -28,18 +28,18 @@ typedef struct
 {
     /* 以下是处理得出的数据 */
     float angle_single_round; // 单圈角度
-    float speed_aps;          // 角速度,单位为:度/秒
-    float total_angle;        // 总角度,注意方向
-    int32_t total_round;      // 总圈数,注意方向
-    float  target;            // 目标值(输出轴扭矩/速度/角度(单位度))
+    float speed_aps; // 角速度,单位为:度/秒
+    float total_angle; // 总角度,注意方向
+    int32_t total_round; // 总圈数,注意方向
+    float target; // 目标值(输出轴扭矩/速度/角度(单位度))
 
     /* 以下是电调直接回传的数据 */
-    uint16_t ecd;             // 0-8191
-    uint16_t last_ecd;        // 上一次读取的编码器值
-    int16_t  speed_rpm;       // 电机的转速值
-    int16_t  speed_rad;       // rpm = 角速度（rad/s） ×60/2π
-    int16_t real_current;     // 实际转矩电流
-    uint8_t temperature;      // Celsius
+    uint16_t ecd; // 0-8191
+    uint16_t last_ecd; // 上一次读取的编码器值
+    int16_t speed_rpm; // 电机的转速值
+    int16_t speed_rad; // rpm = 角速度（rad/s） ×60/2π
+    int16_t real_current; // 实际转矩电流
+    uint8_t temperature; // Celsius
 } dji_motor_measure_t;
 
 /**
@@ -48,27 +48,27 @@ typedef struct
 typedef struct dji_motor_object
 {
     // rt_device_t  can_dev;                   // 电机CAN实例
-    CAN_HandleTypeDef *can_dev;             // 电机CAN实例
-    dji_motor_measure_t measure;            // 电机测量值
+    CAN_HandleTypeDef* can_dev; // 电机CAN实例
+    dji_motor_measure_t measure; // 电机测量值
 
-    uint32_t tx_id;                         // 发送id(主发)
-    uint32_t rx_id;                         // 接收id(主收)
+    uint32_t tx_id; // 发送id(主发)
+    uint32_t rx_id; // 接收id(主收)
     /* 分组发送设置 */
-    uint8_t send_group;                     // 同一帧报文分组
-    uint8_t message_num;                    // 一帧报文中位置
+    uint8_t send_group; // 同一帧报文分组
+    uint8_t message_num; // 一帧报文中位置
 
-    motor_type_e motor_type;                // 电机类型
-    motor_working_type_e stop_flag;         // 启停标志
+    motor_type_e motor_type; // 电机类型
+    motor_working_type_e stop_flag; // 启停标志
 
     /* 监控线程相关 */
     // rt_timer_t timer;                       // 电机监控定时器
     // 离线监控
-    uint32_t last_rx_ms;                    // 最近一次收到反馈的时刻
-    uint8_t  online;                        // 1 表示反馈在线
+    uint32_t last_rx_ms; // 最近一次收到反馈的时刻
+    uint8_t online; // 1 表示反馈在线
 
     /* 电机控制相关 */
-    void *controller;            // 电机控制器
-    int16_t (*control)(dji_motor_measure_t measure);   // 控制电机的接口 用户可以自定义,返回值为16位的电压或电流值
+    void* controller; // 电机控制器
+    int16_t (*control)(dji_motor_measure_t measure); // 控制电机的接口 用户可以自定义,返回值为16位的电压或电流值
 } dji_motor_object_t;
 
 /**
@@ -87,24 +87,24 @@ typedef struct dji_motor_object
  *
  * @return dji_motor_object_t*
  */
-dji_motor_object_t *dji_motor_register(motor_config_t *config, void *control);
+dji_motor_object_t* dji_motor_register(motor_config_t* config, void* control);
 
 /**
  * @brief 该函数被motor_task调用运行在rtos上
  */
 void dji_motor_control(void);
-extern volatile uint32_t dji_can_tx_fail;     // 库发送失败累计
+extern volatile uint32_t dji_can_tx_fail; // 库发送失败累计
 
 /**
  * @brief 停止电机,注意不是将设定值设为零,而是直接给电机发送的电流值置零
  */
-void dji_motor_relax(dji_motor_object_t *motor);
+void dji_motor_relax(dji_motor_object_t* motor);
 
 /**
  * @brief 启动电机,此时电机会响应设定值
  *        初始化时不需要此函数,因为stop_flag的默认值为0
  */
-void dji_motor_enable(dji_motor_object_t *motor);
+void dji_motor_enable(dji_motor_object_t* motor);
 
 /**
  * @brief 电机反馈报文接收回调函数,该函数被can_rx_call调用
@@ -113,7 +113,7 @@ void dji_motor_enable(dji_motor_object_t *motor);
  * @param id 接收到的报文的id
  * @param data 接收到的报文的数据
  */
-void dji_motot_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data);
+void dji_motot_rx_callback(CAN_HandleTypeDef* can, uint32_t id, uint8_t* data);
 // void dji_supercap_update_frame(uint8_t d0, uint8_t d1, uint8_t d2, uint8_t d3,uint8_t d4, uint8_t d5, uint8_t d6, uint8_t d7);
 // float decode_6623_aps(float inputs);
 #endif /* _DJI_MOTOR_H */

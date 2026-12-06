@@ -9,15 +9,15 @@
 
 // 1. LinkScope 观测变量，必须是 volatile 全局标量
 volatile uint16_t rotor_encoder;
-volatile int16_t  rotor_speed_rpm;
-volatile int16_t  torque_current;
-volatile uint8_t  motor_temperature_c;
-volatile int16_t  motor_current_command;
+volatile int16_t rotor_speed_rpm;
+volatile int16_t torque_current;
+volatile uint8_t motor_temperature_c;
+volatile int16_t motor_current_command;
 volatile uint32_t feedback_frame_count;
-volatile uint8_t  feedback_online;
+volatile uint8_t feedback_online;
 volatile uint32_t motor_tx_error_count;
 
-// 2.1 滤波后的反馈量，搬自 HNU 框架 dji_motor.c 的 speed_rpm / current_filtered 字段
+// 2. 滤波后的反馈量，取自 HNU 框架 dji_motor.c 的 speed_rpm / current_filtered 字段
 volatile float rotor_speed_filtered;
 volatile float rotor_current_filtered;
 
@@ -27,28 +27,28 @@ volatile uint32_t can_rx_bad;
 volatile uint32_t can_rx_overflow;
 volatile uint32_t can_rx_age_ms;
 volatile uint32_t can_last_id;
-volatile uint8_t  can_last_dlc;
+volatile uint8_t can_last_dlc;
 volatile uint32_t can_esr;
-volatile uint8_t  can_lec;
+volatile uint8_t can_lec;
 volatile uint16_t can_tec;
 volatile uint16_t can_rec;
-volatile uint8_t  can_boff;
+volatile uint8_t can_boff;
 volatile uint32_t can_boff_count;
-volatile uint8_t  can_link_state;
+volatile uint8_t can_link_state;
 
 // 4. 本地状态
 static volatile uint32_t last_any_ms;
 static volatile uint32_t last_ok_ms;
-static volatile uint8_t  any_seen;
-static volatile uint8_t  ok_seen;
-static uint8_t  boff_last;
+static volatile uint8_t any_seen;
+static volatile uint8_t ok_seen;
+static uint8_t boff_last;
 
-// 5. 电调 ID 合法性，搬自 HNU 框架 motor_def.h 对电机 ID 的约束（1~8）
+// 5. 电调 ID 合法性检查，1~8（取自 HNU 框架 motor_def.h）
 #if (ESC_CAN_ID < 1U) || (ESC_CAN_ID > 8U)
 #error "ESC_CAN_ID must be 1..8"
 #endif
 
-// 6. 只放行全部标准帧，进 FIFO0
+// 6. 初始化 CAN1：滤波器全放行、启动、开接收中断
 void Motor_Init(void)
 {
     CAN_FilterTypeDef filter = {0};
@@ -63,26 +63,27 @@ void Motor_Init(void)
     filter.FilterMaskIdLow = 0x0000U;
     filter.FilterFIFOAssignment = CAN_FILTER_FIFO0;
     filter.FilterActivation = CAN_FILTER_ENABLE;
-    filter.SlaveStartFilterBank = 14U;  // CAN2 起始 bank，这里用不到
+    filter.SlaveStartFilterBank = 14U; // CAN2 起始 bank，此处不用
 
-    if (HAL_CAN_ConfigFilter(&hcan1, &filter) != HAL_OK) {
+    if (HAL_CAN_ConfigFilter(&hcan1, &filter) != HAL_OK)
+    {
         Error_Handler();
     }
 
-    // 1. HAL_CAN_Init 之后仍停在初始化模式，必须 Start
-    if (HAL_CAN_Start(&hcan1) != HAL_OK) {
+    // 2. HAL_CAN_Init 之后仍停在初始化模式，必须 Start
+    if (HAL_CAN_Start(&hcan1) != HAL_OK)
+    {
         Error_Handler();
     }
 
-    // 1. 启动成功后开接收中断：FIFO0 有新报文就进 CAN1_RX0_IRQn
-    if (HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK) {
+    // 3. 启动成功后开接收中断，FIFO0 有新报文就进 CAN1_RX0_IRQn
+    if (HAL_CAN_ActivateNotification(&hcan1, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK)
+    {
         Error_Handler();
     }
-
-
 }
 
-// 7. 收帧、判 ID、统计链路状态
+// 7. 周期诊断：错误状态、FIFO 溢出、在线与链路判定
 void Motor_Poll(void)
 {
     uint32_t now = HAL_GetTick();
@@ -94,14 +95,16 @@ void Motor_Poll(void)
     can_tec = (uint16_t)((can_esr >> 16) & 0xFFU);
     can_rec = (uint16_t)((can_esr >> 24) & 0xFFU);
     boff = (uint8_t)(((can_esr & CAN_ESR_BOFF) != 0U) ? 1U : 0U);
-    if ((boff != 0U) && (boff_last == 0U)) {
+    if ((boff != 0U) && (boff_last == 0U))
+    {
         can_boff_count++;
     }
     boff_last = boff;
     can_boff = boff;
 
     // 2. FIFO 溢出
-    if (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_FOV0) != RESET) {
+    if (__HAL_CAN_GET_FLAG(&hcan1, CAN_FLAG_FOV0) != RESET)
+    {
         __HAL_CAN_CLEAR_FLAG(&hcan1, CAN_FLAG_FOV0);
         can_rx_overflow++;
     }
@@ -149,75 +152,88 @@ void Motor_Poll(void)
         ok_seen = 1U;
     }*/
 
-    // 4. 20 ms 收不到 0x201 判掉线
-    if ((ok_seen != 0U) && ((now - last_ok_ms) <= MOTOR_FEEDBACK_TIMEOUT_MS)) {
+    // 3. 20 ms 收不到 0x201 判掉线
+    if ((ok_seen != 0U) && ((now - last_ok_ms) <= MOTOR_FEEDBACK_TIMEOUT_MS))
+    {
         feedback_online = 1U;
-    } else {
+    }
+    else
+    {
         feedback_online = 0U;
     }
 
-    // 5. 链路判定
+    // 4. 链路判定
     can_rx_age_ms = now - last_any_ms;
-    if ((any_seen == 0U) || (can_rx_age_ms > 1000U)) {
+    if ((any_seen == 0U) || (can_rx_age_ms > 1000U))
+    {
         can_link_state = 0U;
-    } else if ((ok_seen == 0U) || ((now - last_ok_ms) > 1000U)) {
+    }
+    else if ((ok_seen == 0U) || ((now - last_ok_ms) > 1000U))
+    {
         can_link_state = 1U;
-    } else {
+    }
+    else
+    {
         can_link_state = 2U;
     }
 }
 
+// 8. 在线判定
 uint8_t Motor_Online(void)
 {
     return feedback_online;
 }
 
-// 10. 回调
-// 调试用：中断里收到的帧数，LinkScope 可观察
-volatile uint32_t can_isr_frames;
+// 9. 接收中断回调
+volatile uint32_t can_isr_frames; // 中断里收到的帧数，LinkScope 可观察
 
-// CAN1 FIFO0 非空中断，把帧交给 dji_motor 库
-void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
+// CAN1 FIFO0 非空：读空 FIFO，标准数据帧交给 dji_motor 库
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef* hcan)
 {
     CAN_RxHeaderTypeDef header;
     uint8_t data[8];
 
-    if (hcan->Instance != CAN1) {
+    if (hcan->Instance != CAN1)
+    {
         return;
     }
 
-    // 一次中断可能积压多帧，读空为止
-    while (HAL_CAN_GetRxFifoFillLevel(hcan, CAN_RX_FIFO0) > 0U) {
-        if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &header, data) != HAL_OK) {
+    // 1. 一次中断可能积压多帧，读空为止
+    while (HAL_CAN_GetRxFifoFillLevel(hcan, CAN_RX_FIFO0) > 0U)
+    {
+        if (HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &header, data) != HAL_OK)
+        {
             break;
         }
 
-        // 只收标准数据帧
-        if ((header.IDE != CAN_ID_STD) || (header.RTR != CAN_RTR_DATA)) {
+        // 2. 只收标准数据帧
+        if ((header.IDE != CAN_ID_STD) || (header.RTR != CAN_RTR_DATA))
+        {
             continue;
         }
 
         can_isr_frames++;
 
-        // 3. 链路统计，替掉原来轮询里的那段
+        // 3. 链路统计
         can_rx_total++;
         can_last_id = header.StdId;
         can_last_dlc = (uint8_t)header.DLC;
         last_any_ms = HAL_GetTick();
         any_seen = 1U;
 
-        // 4. 只解析 0x201 的原始量，题 1 与位置环要用
-        if ((header.StdId == ESC_FEEDBACK_ID) && (header.DLC == 8U)) {
-            rotor_encoder       = (uint16_t)(((uint16_t)data[0] << 8) | (uint16_t)data[1]);
-            rotor_speed_rpm     = (int16_t)(((uint16_t)data[2] << 8) | (uint16_t)data[3]);
-            torque_current      = (int16_t)(((uint16_t)data[4] << 8) | (uint16_t)data[5]);
+        // 4. 0x201 的原始量，题 1 与位置环要用
+        if ((header.StdId == ESC_FEEDBACK_ID) && (header.DLC == 8U))
+        {
+            rotor_encoder = (uint16_t)(((uint16_t)data[0] << 8) | (uint16_t)data[1]);
+            rotor_speed_rpm = (int16_t)(((uint16_t)data[2] << 8) | (uint16_t)data[3]);
+            torque_current = (int16_t)(((uint16_t)data[4] << 8) | (uint16_t)data[5]);
             motor_temperature_c = data[6];
             feedback_frame_count++;
             last_ok_ms = HAL_GetTick();
             ok_seen = 1U;
         }
-        
-        // 2.3 交给库
+
+        // 5. 交给库
         dji_motot_rx_callback(hcan, header.StdId, data);
     }
 }

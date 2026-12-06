@@ -15,10 +15,10 @@
 struct rt_can_msg
 {
     uint32_t id;
-    uint8_t  ide;
-    uint8_t  rtr;
-    uint8_t  len;
-    uint8_t  data[8];
+    uint8_t ide;
+    uint8_t rtr;
+    uint8_t len;
+    uint8_t data[8];
 };
 
 #define RT_CAN_STDID 0U
@@ -33,8 +33,8 @@ struct rt_can_msg
 
 #define DJI_MOTOR_OFFLINE_MS 20U
 
-static CAN_HandleTypeDef *dji_can_lookup(const char *name);
-static uint8_t dji_can_send(CAN_HandleTypeDef *can, struct rt_can_msg *msg);
+static CAN_HandleTypeDef* dji_can_lookup(const char* name);
+static uint8_t dji_can_send(CAN_HandleTypeDef* can, struct rt_can_msg* msg);
 
 #define DJI_MOTOR_CNT 14             // 默认波特率下，实测挂载电机极限数量
 /* 滤波系数设置为1的时候即关闭滤波 */
@@ -51,13 +51,13 @@ uint16_t power_limit_test = 0;
 extern uint8_t powerOverloadFlag;  //超功率标志位*/
 static uint8_t idx = 0; // register idx,是该文件的全局电机索引,在注册时使用
 /* DJI电机的实例,此处仅保存指针,内存的分配将通过电机实例初始化时通过malloc()进行 */
-static dji_motor_object_t *dji_motor_obj[DJI_MOTOR_CNT] = {NULL};
+static dji_motor_object_t* dji_motor_obj[DJI_MOTOR_CNT] = {NULL};
 // static rt_device_t chassis_can, gimbal_can;
-static CAN_HandleTypeDef *chassis_can = NULL;
-static CAN_HandleTypeDef *gimbal_can = NULL;
+static CAN_HandleTypeDef* chassis_can = NULL;
+static CAN_HandleTypeDef* gimbal_can = NULL;
 
 /* 按总线名取 HAL 句柄；本工程只初始化了 CAN1 */
-static CAN_HandleTypeDef *dji_can_lookup(const char *name)
+static CAN_HandleTypeDef* dji_can_lookup(const char* name)
 {
     if (name == NULL)
     {
@@ -71,7 +71,7 @@ static CAN_HandleTypeDef *dji_can_lookup(const char *name)
 }
 
 /* 替掉 rt_device_write：把 rt_can_msg 转成 HAL 发送 */
-static uint8_t dji_can_send(CAN_HandleTypeDef *can, struct rt_can_msg *msg)
+static uint8_t dji_can_send(CAN_HandleTypeDef* can, struct rt_can_msg* msg)
 {
     CAN_TxHeaderTypeDef header = {0};
     uint32_t mailbox = 0U;
@@ -93,6 +93,7 @@ static uint8_t dji_can_send(CAN_HandleTypeDef *can, struct rt_can_msg *msg)
     }
     return 1U;
 }
+
 // TODO: 0x2ff容易发送失败
 /**
  *
@@ -108,12 +109,12 @@ static uint8_t dji_can_send(CAN_HandleTypeDef *can, struct rt_can_msg *msg)
  * [6]: 超电报文，通过chassis_can(CAN1)发送
  */
 static struct rt_can_msg send_msg[6] = {
-    [0] = {.id = 0x1ff, .ide  = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len  = 0x08, .data = {0}},
-    [1] = {.id = 0x200, .ide  = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len  = 0x08, .data = {0}},
-    [2] = {.id = 0x2ff, .ide  = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len  = 0x08, .data = {0}},
-    [3] = {.id = 0x1ff, .ide  = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len  = 0x08, .data = {0}},
-    [4] = {.id = 0x200, .ide  = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len  = 0x08, .data = {0}},
-    [5] = {.id = 0x2ff, .ide  = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len  = 0x08, .data = {0}},
+    [0] = {.id = 0x1ff, .ide = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len = 0x08, .data = {0}},
+    [1] = {.id = 0x200, .ide = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len = 0x08, .data = {0}},
+    [2] = {.id = 0x2ff, .ide = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len = 0x08, .data = {0}},
+    [3] = {.id = 0x1ff, .ide = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len = 0x08, .data = {0}},
+    [4] = {.id = 0x200, .ide = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len = 0x08, .data = {0}},
+    [5] = {.id = 0x2ff, .ide = RT_CAN_STDID, .rtr = RT_CAN_DTR, .len = 0x08, .data = {0}},
     // [6] = {.id = CAN_ID_BUS_TO_SUPERCAP, .ide = RT_CAN_STDID,.rtr = RT_CAN_DTR, .len = 0x08, .data = {0}}, // 超电报文
 };
 
@@ -148,9 +149,9 @@ void dji_supercap_update_frame(uint8_t d0, uint8_t d1, uint8_t d2, uint8_t d3,
  * @brief 根据电调/拨码开关上的ID,根据说明书的默认id分配方式计算发送ID和接收ID,
  *        并对电机进行分组以便处理多电机控制命令
  */
-static void motor_send_grouping(dji_motor_object_t *motor, motor_config_t *config)
+static void motor_send_grouping(dji_motor_object_t* motor, motor_config_t* config)
 {
-    uint8_t motor_id = 0;    // 电机实际ID，如1,2,3,4
+    uint8_t motor_id = 0; // 电机实际ID，如1,2,3,4
     uint8_t motor_send_num = 0;
     uint8_t motor_group = 0;
     /*/* 用于判断can设备名称是否相同 #1#
@@ -159,68 +160,74 @@ static void motor_send_grouping(dji_motor_object_t *motor, motor_config_t *confi
 
     switch (motor->motor_type)
     {
-        case M2006:
-        case M3508:
-            motor_id = motor->rx_id - 0x200; // 下标从零开始,先减一方便赋值
-            if (motor_id <= 4) // 根据ID分组
-            {
-                motor_send_num = motor_id - 1;
-                motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 4 : 1;
-            }
-            else
-            {
-                motor_send_num = motor_id - 5;
-                motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 3 : 0;
-            }
+    case M2006:
+    case M3508:
+        motor_id = motor->rx_id - 0x200; // 下标从零开始,先减一方便赋值
+        if (motor_id <= 4) // 根据ID分组
+        {
+            motor_send_num = motor_id - 1;
+            motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 4 : 1;
+        }
+        else
+        {
+            motor_send_num = motor_id - 5;
+            motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 3 : 0;
+        }
 
-            // 计算接收id并设置分组发送id
-            sender_enable_flag[motor_group] = 1; // 设置发送标志位,防止发送空帧
-            motor->message_num = motor_send_num;
-            motor->send_group = motor_group;
+        // 计算接收id并设置分组发送id
+        sender_enable_flag[motor_group] = 1; // 设置发送标志位,防止发送空帧
+        motor->message_num = motor_send_num;
+        motor->send_group = motor_group;
 
-            // 检查是否发生id冲突
-            for (size_t i = 0; i < idx; ++i)
+        // 检查是否发生id冲突
+        for (size_t i = 0; i < idx; ++i)
+        {
+            if ((dji_motor_obj[i]->can_dev == motor->can_dev) && (dji_motor_obj[i]->rx_id == config->rx_id))
             {
-                if ((dji_motor_obj[i]->can_dev == motor->can_dev) && (dji_motor_obj[i]->rx_id == config->rx_id))
+                // LOG_E("ID crash. Check in debug mode, add dji_motor_obj to watch to get more information.");
+                while (1)
                 {
-                    // LOG_E("ID crash. Check in debug mode, add dji_motor_obj to watch to get more information.");
-                    while (1) {}// 6020的id 1-4和2006/3508的id 5-8会发生冲突(若有注册,即1!5,2!6,3!7,4!8)
-                            // LOG_E("id [%d], can_bus [%s]", config->rx_id, config->can_name);
-                }
+                } // 6020的id 1-4和2006/3508的id 5-8会发生冲突(若有注册,即1!5,2!6,3!7,4!8)
+                // LOG_E("id [%d], can_bus [%s]", config->rx_id, config->can_name);
             }
-            break;
+        }
+        break;
 
-        case GM6020:
-            motor_id = motor->rx_id - 0x204; // 下标从零开始,先减一方便赋值
-            if (motor_id <= 4)
-            {
-                motor_send_num = motor_id - 1;
-                motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 3 : 0;
-            }
-            else
-            {
-                motor_send_num = motor_id - 5;
-                motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 5 : 2;
-            }
+    case GM6020:
+        motor_id = motor->rx_id - 0x204; // 下标从零开始,先减一方便赋值
+        if (motor_id <= 4)
+        {
+            motor_send_num = motor_id - 1;
+            motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 3 : 0;
+        }
+        else
+        {
+            motor_send_num = motor_id - 5;
+            motor_group = (strcmp(config->can_name, CAN_CHASSIS) != 0) ? 5 : 2;
+        }
 
-            sender_enable_flag[motor_group] = 1; // 只要有电机注册到这个分组,置为1;在发送函数中会通过此标志判断是否有电机注册
-            motor->message_num = motor_send_num;
-            motor->send_group = motor_group;
+        sender_enable_flag[motor_group] = 1; // 只要有电机注册到这个分组,置为1;在发送函数中会通过此标志判断是否有电机注册
+        motor->message_num = motor_send_num;
+        motor->send_group = motor_group;
 
-            for (size_t i = 0; i < idx; ++i)
+        for (size_t i = 0; i < idx; ++i)
+        {
+            if ((dji_motor_obj[i]->can_dev == motor->can_dev) && (dji_motor_obj[i]->rx_id == config->rx_id))
             {
-                if ((dji_motor_obj[i]->can_dev == motor->can_dev) && (dji_motor_obj[i]->rx_id == config->rx_id))
+                // LOG_E("ID crash. Check in debug mode, add dji_motor_obj to watch to get more information.");
+                while (1)
                 {
-                    // LOG_E("ID crash. Check in debug mode, add dji_motor_obj to watch to get more information.");
-                    while (1) {}// 6020的id 1-4和2006/3508的id 5-8会发生冲突(若有注册,即1!5,2!6,3!7,4!8)
-                            // LOG_E("id [%d], can_bus [%s]", config->rx_id, config->can_name);
-                }
+                } // 6020的id 1-4和2006/3508的id 5-8会发生冲突(若有注册,即1!5,2!6,3!7,4!8)
+                // LOG_E("id [%d], can_bus [%s]", config->rx_id, config->can_name);
             }
-            break;
+        }
+        break;
 
-        default: // other motors should not be registered here
-            while (1) {}
-                    // LOG_E("You must not register other motors using the API of DJI motor."); // 其他电机不应该在这里注册
+    default: // other motors should not be registered here
+        while (1)
+        {
+        }
+        // LOG_E("You must not register other motors using the API of DJI motor."); // 其他电机不应该在这里注册
     }
 }
 
@@ -229,10 +236,10 @@ static void motor_send_grouping(dji_motor_object_t *motor, motor_config_t *confi
  *
  * @param object 收到数据的object,通过遍历与所有电机进行对比以选择正确的实例
  */
-static void decode_dji_motor(dji_motor_object_t *motor, uint8_t *data)
+static void decode_dji_motor(dji_motor_object_t* motor, uint8_t* data)
 {
-    uint8_t *rxbuff = data;
-    dji_motor_measure_t *measure = &motor->measure; // measure要多次使用,保存指针减小访存开销
+    uint8_t* rxbuff = data;
+    dji_motor_measure_t* measure = &motor->measure; // measure要多次使用,保存指针减小访存开销
 
     // rt_timer_start(motor->timer);  // 判定电机未离线，重置电机定时器
     motor->last_rx_ms = HAL_GetTick();
@@ -242,13 +249,14 @@ static void decode_dji_motor(dji_motor_object_t *motor, uint8_t *data)
     measure->last_ecd = measure->ecd;
     measure->ecd = ((uint16_t)rxbuff[0]) << 8 | rxbuff[1];
     measure->angle_single_round = ECD_ANGLE_COEF_DJI * (float)measure->ecd;
-    measure->speed_rpm = (1.0f - SPEED_SMOOTH_COEF) * measure->speed_rpm + SPEED_SMOOTH_COEF * (float)((int16_t)(rxbuff[2] << 8 | rxbuff[3]));
+    measure->speed_rpm = (1.0f - SPEED_SMOOTH_COEF) * measure->speed_rpm + SPEED_SMOOTH_COEF * (float)((int16_t)(rxbuff[
+        2] << 8 | rxbuff[3]));
     measure->speed_aps = (1.0f - SPEED_SMOOTH_COEF) * measure->speed_aps +
-                         RPM_2_ANGLE_PER_SEC * SPEED_SMOOTH_COEF * (float)((int16_t)(rxbuff[2] << 8 | rxbuff[3]));
+        RPM_2_ANGLE_PER_SEC * SPEED_SMOOTH_COEF * (float)((int16_t)(rxbuff[2] << 8 | rxbuff[3]));
     measure->real_current = (1.0f - CURRENT_SMOOTH_COEF) * measure->real_current +
-                            CURRENT_SMOOTH_COEF * (float)((int16_t)(rxbuff[4] << 8 | rxbuff[5]));
+        CURRENT_SMOOTH_COEF * (float)((int16_t)(rxbuff[4] << 8 | rxbuff[5]));
     measure->temperature = rxbuff[6];
-    measure->speed_rad = measure->speed_rpm * 0.10472f;  //转子转速rad /s
+    measure->speed_rad = measure->speed_rpm * 0.10472f; //转子转速rad /s
 
     // 多圈角度计算,前提是假设两次采样间电机转过的角度小于180°,自己画个图就清楚计算过程了
     if (measure->ecd - measure->last_ecd > 4096)
@@ -286,7 +294,7 @@ static void motor_lost_callback(void *motor_ptr)
         }
     }
 }*/
-void dji_motot_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data)
+void dji_motot_rx_callback(CAN_HandleTypeDef* can, uint32_t id, uint8_t* data)
 {
     // 1. 按 CAN 句柄 + rx_id 找到对应实例
     for (size_t i = 0; i < idx; ++i)
@@ -298,12 +306,12 @@ void dji_motot_rx_callback(CAN_HandleTypeDef *can, uint32_t id, uint8_t *data)
     }
 }
 
-void dji_motor_relax(dji_motor_object_t *motor)
+void dji_motor_relax(dji_motor_object_t* motor)
 {
     motor->stop_flag = MOTOR_STOP;
 }
 
-void dji_motor_enable(dji_motor_object_t *motor)
+void dji_motor_enable(dji_motor_object_t* motor)
 {
     motor->stop_flag = MOTOR_ENALBED;
 }
@@ -444,7 +452,7 @@ void dji_motor_control()
 }*/
 void dji_motor_control(void)
 {
-    dji_motor_object_t *motor;
+    dji_motor_object_t* motor;
     dji_motor_measure_t measure;
     uint8_t group, num;
     int16_t set = 0;
@@ -525,10 +533,10 @@ void dji_motor_control(void)
     dji_motor_obj[idx++] = object;
     return object;
 }*/
-dji_motor_object_t *dji_motor_register(motor_config_t *config, void *control)
+dji_motor_object_t* dji_motor_register(motor_config_t* config, void* control)
 {
     static dji_motor_object_t motor_pool[DJI_MOTOR_CNT];
-    dji_motor_object_t *object;
+    dji_motor_object_t* object;
 
     // 1. 数量上限
     if ((config == NULL) || (idx >= DJI_MOTOR_CNT))
