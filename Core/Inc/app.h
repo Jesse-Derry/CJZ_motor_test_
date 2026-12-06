@@ -36,7 +36,7 @@
 #define APP_POSITION_HOLD_MS     2000U
 
 // 5. 运动模式，对应 LinkScope 的 motion_mode
-enum { MODE_STOP = 0, MODE_FORWARD, MODE_REVERSE, MODE_SPEED, MODE_TEST, MODE_POSITION };
+enum { MODE_STOP = 0, MODE_FORWARD, MODE_REVERSE, MODE_SPEED, MODE_TEST, MODE_POSITION, MODE_BENCH };
 
 // 6. 故障编号，对应 LinkScope 的 motion_fault
 enum { FAULT_NONE = 0, FAULT_FEEDBACK, FAULT_OVERSPEED, FAULT_CAN, FAULT_NOT_STILL, FAULT_POSITION };
@@ -59,5 +59,19 @@ extern volatile float   cmd_target_speed_rpm; // 写非零进速度环，写 0 �
 // 8. 接口
 void App_Init(void);
 void App_Loop(void);
+
+// 9. 运行模式：0 = 验收三角波，1 = 考核 1235
+#define APP_RUN_MODE_BENCH   0U
+#define APP_RUN_MODE_EXAM    1U
+#define APP_BENCH_START      500
+#define APP_BENCH_PEAK       1000
+#define APP_BENCH_LEG_MS     1000U
+
+extern volatile uint8_t run_mode;        // LinkScope 可写
+extern volatile uint8_t bench_enable;    // 1 = 三角波运行中
+extern volatile int16_t app_current;     // 本周期电流指令
+extern volatile int16_t motor_speed_rpm;   // 库滤波后的转子转速
+extern volatile uint8_t dji_motor_online;  // 库判定的在线状态
+
 
 #endif

@@ -6,6 +6,7 @@
 #include "main.h"
 #include "motor.h"
 #include "pid.h"
+#include "dji_motor.h"
 
 // 1. LinkScope 观测变量
 volatile float   target_speed_rpm;
@@ -21,6 +22,14 @@ volatile float   speed_kp_active = APP_SPEED_KP_DEFAULT;
 volatile float   speed_ki_active = APP_SPEED_KI_DEFAULT;
 volatile uint8_t gain_rejected;
 volatile float   cmd_target_speed_rpm;
+volatile uint8_t run_mode = APP_RUN_MODE_BENCH;
+volatile uint8_t bench_enable;
+volatile int16_t app_current;
+volatile int16_t motor_speed_rpm;
+volatile uint8_t dji_motor_online;
+
+// 1. 电机实例，非 static，LinkScope 才能看到
+dji_motor_object_t *g_motor;
 
 // 2. 本地状态
 static uint8_t  mode;
@@ -33,6 +42,10 @@ static uint8_t  online_last;
 
 static PID_t speed_pi;
 static PID_t pos_pi;
+static uint32_t bench_ms;
+static uint8_t  bench_run_last;   // 上一拍的 bench_enable，用于检测 0→1
+static int16_t  control_current;
+static uint8_t run_mode_last;
 
 static uint8_t  next_key_action;
 static uint8_t  key_raw;
@@ -79,11 +92,25 @@ static uint8_t App_IsStill(void);
 static float App_OutputSpeed(void);
 static float App_OutputAngle(void);
 static float App_Clamp(float value, float min, float max);
+static int16_t App_ControlCallback(dji_motor_measure_t measure);
+static int16_t App_BenchCurrent(uint32_t now);
 
 // 5. 初始化
 void App_Init(void)
 {
     Motor_Init();
+
+    // 1. 注册 M3508：can1、电调 ID 1、反馈 0x201
+    static motor_config_t cfg = {
+        .motor_type = M3508,
+        .can_name   = "can1",
+        .rx_id      = 0x201U,
+        .controller = NULL,
+    };
+    g_motor = dji_motor_register(&cfg, App_ControlCallback);
+    if (g_motor == NULL) {
+        Error_Handler();
+    }
 
     PID_Init(&speed_pi, APP_SPEED_KP_DEFAULT, APP_SPEED_KI_DEFAULT, 0.0f,
              -(float)MOTOR_CURRENT_LIMIT, (float)MOTOR_CURRENT_LIMIT);
@@ -94,6 +121,7 @@ void App_Init(void)
     fault = FAULT_NONE;
     next_key_action = 0;
     last_ctrl_ms = HAL_GetTick();
+    run_mode_last = run_mode;
 
     App_Led();
 }
@@ -102,6 +130,12 @@ void App_Init(void)
 void App_Loop(void)
 {
     uint32_t now = HAL_GetTick();
+
+    // 1. 模式切换先停机，避免带着旧状态跨模式
+    if (run_mode != run_mode_last) {
+        run_mode_last = run_mode;
+        App_Stop(now);
+    }
 
     Motor_Poll();
     App_UpdateAngle(now);
@@ -114,6 +148,7 @@ void App_Loop(void)
         float dt = (float)(now - last_ctrl_ms) * 0.001f;
         last_ctrl_ms = now;
         App_Control(now, dt);
+        dji_motor_control();
     }
 
     App_Publish();
@@ -256,6 +291,19 @@ static void App_KeyShort(uint32_t now)
         return;
     }
 
+    // 1. 验收模式：短按只启停三角波
+    if (run_mode == APP_RUN_MODE_BENCH) {
+        if (bench_enable != 0U) {
+            App_Stop(now);
+        } else {
+            bench_enable = 1U;
+            bench_ms = now;
+            mode = MODE_BENCH;
+            fault = FAULT_NONE;
+        }
+        return;
+    }
+
     if ((mode == MODE_SPEED) || (mode == MODE_TEST) || (mode == MODE_POSITION) || (wait_still != 0U)) {
         next_key_action = 0U;
         App_Stop(now);
@@ -280,11 +328,16 @@ static void App_KeyShort(uint32_t now)
 }
 
 // 12. 长按：先停，再跑自检（速度序列 + 位置序列）
-static void App_KeyLong(uint32_t now)
-{
-    if (App_Ready(now) == 0U) {
-        return;
-    }
+
+    static void App_KeyLong(uint32_t now)
+    {
+        if (run_mode == APP_RUN_MODE_BENCH) {
+            return;
+        }
+        if (App_Ready(now) == 0U) {
+            return;
+        }
+
     App_Stop(now);
     App_StartTest(now);
 }
@@ -295,6 +348,10 @@ static void App_Command(uint32_t now)
     float cmd;
 
     if (App_Ready(now) == 0U) {
+        return;
+    }
+
+    if (run_mode == APP_RUN_MODE_BENCH) {
         return;
     }
 
@@ -315,6 +372,22 @@ static void App_Command(uint32_t now)
 // 14. 控制周期内计算电流
 static void App_Control(uint32_t now, float dt)
 {
+    // 0. 验收模式只跑三角波，不进 1235 状态机
+    if (run_mode == APP_RUN_MODE_BENCH) {
+        // 0.1 bench_enable 从 0 变 1 的这一拍，记录三角波起点
+        if ((bench_enable != 0U) && (bench_run_last == 0U)) {
+            bench_ms = now;
+            mode = MODE_BENCH;
+        }
+        bench_run_last = bench_enable;
+
+        control_current = App_BenchCurrent(now);
+        app_current = control_current;
+        target_speed_rpm = 0.0f;
+        target_angle_deg = 0.0f;
+        return;
+    }
+
     float speed = App_OutputSpeed();
     float angle = App_OutputAngle();
     float speed_target = 0.0f;
@@ -410,13 +483,12 @@ static void App_Control(uint32_t now, float dt)
         break;
     }
 
-    // 2. 停止模式强制零电流，掉线时不发帧
+    // 2. 停止模式强制零电流，发送交给库的回调
     if (mode == MODE_STOP) {
         current = 0;
     }
-    if (Motor_Online() != 0U) {
-        Motor_SendCurrent(current);
-    }
+    control_current = current;
+    app_current = current;
 
     // 3. 目标量发布给 LinkScope
     target_speed_rpm = speed_target;
@@ -434,7 +506,9 @@ static void App_Stop(uint32_t now)
     cmd_target_speed_rpm = 0.0f;
     PID_Reset(&speed_pi);
     PID_Reset(&pos_pi);
-    Motor_Stop();
+    bench_enable = 0U;
+    control_current = 0;
+    app_current = 0;
 }
 
 // 16. 故障：锁存并停机，等操作者重新下命令
@@ -486,6 +560,13 @@ static void App_StartPosition(uint32_t now)
 // 20. 状态指示：红停、绿正转、蓝反转
 static void App_Led(void)
 {
+    if (run_mode == APP_RUN_MODE_BENCH) {
+        uint32_t mask = LED_R_Pin | LED_G_Pin | LED_B_Pin;
+        uint32_t on = ((bench_enable != 0U) && (app_current > 0)) ? LED_G_Pin : LED_R_Pin;
+        GPIOH->BSRR = ((mask & ~on) << 16) | on;
+        return;
+    }
+
     uint32_t mask = LED_R_Pin | LED_G_Pin | LED_B_Pin;
     uint32_t on = LED_R_Pin;
     uint8_t closed_loop = (uint8_t)((mode == MODE_SPEED) || (mode == MODE_TEST) || (mode == MODE_POSITION));
@@ -506,6 +587,14 @@ static void App_Publish(void)
     output_angle_deg = App_OutputAngle();
     motion_mode = mode;
     motion_fault = fault;
+
+    motor_current_command = app_current;
+    if (g_motor != NULL) {
+        motor_speed_rpm        = g_motor->measure.speed_rpm;
+        dji_motor_online       = g_motor->online;
+        rotor_speed_filtered   = g_motor->measure.speed_rpm;
+        rotor_current_filtered = g_motor->measure.real_current;
+    }
 }
 
 // 22. 是否可以起转
@@ -540,6 +629,32 @@ static float App_OutputSpeed(void)
 static float App_OutputAngle(void)
 {
     return ((float)rotor_counts * (360.0f / MOTOR_ENCODER_RES)) / MOTOR_GEAR_RATIO;
+}
+// 1. 库的控制回调：返回本周期电流指令
+static int16_t App_ControlCallback(dji_motor_measure_t measure)
+{
+    (void)measure;
+    return control_current;
+}
+
+// 2. 验收三角波：500 → 1000 → 500，单边 1 s，周期 2 s
+static int16_t App_BenchCurrent(uint32_t now)
+{
+    uint32_t phase;
+
+    if (bench_enable == 0U) {
+        return 0;
+    }
+
+    phase = (now - bench_ms) % (2U * APP_BENCH_LEG_MS);
+
+    if (phase < APP_BENCH_LEG_MS) {
+        return (int16_t)(APP_BENCH_START +
+               (int32_t)(phase * (APP_BENCH_PEAK - APP_BENCH_START)) / (int32_t)APP_BENCH_LEG_MS);
+    }
+    return (int16_t)(APP_BENCH_PEAK -
+           (int32_t)((phase - APP_BENCH_LEG_MS) * (APP_BENCH_PEAK - APP_BENCH_START)) /
+           (int32_t)APP_BENCH_LEG_MS);
 }
 
 // 26. 限幅
