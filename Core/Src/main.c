@@ -88,7 +88,7 @@ int main(void)
     MX_GPIO_Init();
     MX_CAN1_Init();
     /* USER CODE BEGIN 2 */
-    // 1. 初始化 CAN、注册 M3508、初始化 PID 与状态
+    // 初始化 CAN、注册 M3508、初始化 PID 与状态
     App_Init();
     /* USER CODE END 2 */
 
